@@ -214,9 +214,22 @@ class QRCodeTracker_Recipients {
             $fields["T{$slot}NAME"]   = $tree ? self::tree_name($tree) : '';
             $fields["T{$slot}SCANS"]  = $tree ? (string) (int) $tree->scan_count : '0';
             $fields["T{$slot}CLICKS"] = $tree ? (string) ($clicks[$id] ?? 0) : '0';
-            $fields["T{$slot}URL"]    = $tree ? (string) $tree->url : '';
+            $fields["T{$slot}URL"]    = $tree ? self::tree_url($tree) : '';
         }
         return $fields;
+    }
+
+    /**
+     * The tree's ?qr= link, the same form new codes store in their url column.
+     * Codes made before short codes existed still store their old
+     * postcode/city/tree link, so build it from the short code when there is one.
+     */
+    private static function tree_url($tree) {
+        $short_code = strtolower((string) $tree->short_code);
+        if ($short_code === '') {
+            return (string) $tree->url;
+        }
+        return add_query_arg(['qr' => $short_code], home_url('/'));
     }
 
     /**
