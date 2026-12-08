@@ -52,9 +52,13 @@ jobs:
         id: archive
         shell: bash
         run: |
-          cd "dist/${PLUGIN_SLUG}"
+          # Zip the plugin folder itself, not its contents: WordPress names the
+          # installed folder after a zip's top-level folder, so it recognises
+          # this as an update to the existing plugin. Without one it uses the
+          # zip's filename, and a renamed download installs as a new plugin.
+          cd dist
           ZIP_NAME="${PLUGIN_SLUG}.zip"
-          zip -r "../$ZIP_NAME" .
+          zip -r "$ZIP_NAME" "${PLUGIN_SLUG}"
           echo "zip_path=dist/$ZIP_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload plugin artifact
