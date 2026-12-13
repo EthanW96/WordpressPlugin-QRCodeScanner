@@ -13,6 +13,8 @@ require_once __DIR__ . '/class-qr-code-report-views.php';
 class QRCodeTracker_Reports_Page {
 
     const EXPORT_ACTION = 'qr_tracker_reports_csv';
+    const LIVE_ACTION   = 'qr_tracker_reports_live';
+    const FEED_SIZE     = 8;
     const BAR_MAX_DAYS  = 120; // longer ranges chart by week
 
     private $teams;
@@ -24,6 +26,7 @@ class QRCodeTracker_Reports_Page {
         add_action('admin_enqueue_scripts', [$this, 'enqueue_assets']);
         add_action('admin_post_' . self::EXPORT_ACTION, [$this, 'handle_export']);
         add_action('admin_init', [$this, 'redirect_to_canonical_url']);
+        add_action('wp_ajax_' . self::LIVE_ACTION, [$this, 'handle_live']);
     }
 
     /**
@@ -70,8 +73,10 @@ class QRCodeTracker_Reports_Page {
         }
         $base_url  = plugin_dir_url(dirname(__FILE__));
         $base_path = plugin_dir_path(dirname(__FILE__));
-        wp_enqueue_style('qr-tracker-reports', $base_url . 'assets/css/qr-tracker-reports.css', [], filemtime($base_path . 'assets/css/qr-tracker-reports.css') ?: '1.0.0');
-        wp_enqueue_script('qr-tracker-reports', $base_url . 'assets/js/qr-tracker-reports.js', [], filemtime($base_path . 'assets/js/qr-tracker-reports.js') ?: '1.0.0', true);
+        wp_enqueue_style('qr-tracker-leaflet', $base_url . 'assets/vendor/leaflet/leaflet.css', [], '1.9.4');
+        wp_enqueue_script('qr-tracker-leaflet', $base_url . 'assets/vendor/leaflet/leaflet.js', [], '1.9.4', true);
+        wp_enqueue_style('qr-tracker-reports', $base_url . 'assets/css/qr-tracker-reports.css', ['qr-tracker-leaflet'], filemtime($base_path . 'assets/css/qr-tracker-reports.css') ?: '1.0.0');
+        wp_enqueue_script('qr-tracker-reports', $base_url . 'assets/js/qr-tracker-reports.js', ['qr-tracker-leaflet'], filemtime($base_path . 'assets/js/qr-tracker-reports.js') ?: '1.0.0', true);
     }
 
     public function render() {
@@ -101,6 +106,7 @@ class QRCodeTracker_Reports_Page {
 
         $this->render_tiles($summary, $before, $previous, $query);
         $this->render_trend($query, $period, $summary, $buckets, $before, $previous);
+        $this->render_map_and_live($query, $period);
 
         echo '<div class="qr-rp-two">';
         $this->render_breakdown($query, $period, $buckets);
@@ -208,7 +214,7 @@ class QRCodeTracker_Reports_Page {
         foreach ($tiles as list($label, $key, $colour)) {
             $value = $now[$key];
             $shown = $key === 'avg_seconds' ? self::duration($value) : number_format_i18n((int) $value);
-            echo '<div class="qr-rp-tile qr-rp-' . esc_attr($colour) . '"><div class="qr-rp-tile-label">' . esc_html($label) . '</div><div class="qr-rp-tile-value">' . esc_html($shown) . '</div>';
+            echo '<div class="qr-rp-tile qr-rp-' . esc_attr($colour) . '"><div class="qr-rp-tile-label">' . esc_html($label) . '</div><div class="qr-rp-tile-value" data-key="' . esc_attr($key) . '" data-value="' . esc_attr((int) $value) . '">' . esc_html($shown) . '</div>';
             if ($query->compare) {
                 echo self::change_html($value, $before ? $before[$key] : null, $query->is_season() ? 'vs last year' : 'vs previous');
             }
@@ -253,6 +259,101 @@ class QRCodeTracker_Reports_Page {
             . ($weekly ? '<span>Weekly totals</span>' : '') . '</div>';
         echo '<div class="qr-rp-trend" id="qr-rp-trend" data-bars="' . esc_attr(wp_json_encode(array_values($bars))) . '"></div>';
         echo '</div>';
+    }
+
+    /**
+     * Whether the report's dates run up to today, so new visits belong in it.
+     */
+    private static function includes_today(array $period) {
+        $tomorrow = new DateTimeImmutable('tomorrow', wp_timezone());
+        return !$period['not_started'] && $period['end'] >= $tomorrow;
+    }
+
+    private function render_map_and_live(QRCodeTracker_Report_Query $query, array $period) {
+        $map    = $query->map_points($period);
+        $points = [];
+        foreach ($map['points'] as $point) {
+            $to = $query->with(['group' => count($point['ids']) > 1 ? 'code' : 'day']);
+            $to->filters['code'] = array_values(array_unique(array_merge($to->filters['code'], $point['ids'])));
+            $points[] = [
+                'lat'     => $point['lat'],
+                'lng'     => $point['lng'],
+                'country' => $point['country'],
+                'visits'  => $point['visits'],
+                'title'   => implode("\n", $point['codes']),
+                'url'     => $to->url(),
+            ];
+        }
+
+        $geocoder = new QRCodeTracker_Geocoder(false);
+        $waiting  = count($geocoder->pending());
+        if ($waiting) {
+            $geocoder->run_soon();
+        }
+
+        echo '<div class="qr-rp-two qr-rp-maprow">';
+        echo '<div class="qr-rp-panel"><div class="qr-rp-head"><h2>Where visits are happening</h2><div class="qr-rp-seg" id="qr-rp-countries"></div></div>';
+        echo '<div class="qr-rp-map" id="qr-rp-map" data-points="' . esc_attr(wp_json_encode($points)) . '">';
+        if (!$points) {
+            echo '<p class="qr-rp-map-empty">No visits to show on the map for these filters.</p>';
+        }
+        echo '</div><p class="description">Each dot is a tree’s postcode, sized by visits; home trees show at their postcode district. Social shares count at the tree that was shared. Click a dot to filter to it.';
+        if ($map['unlocated']) {
+            echo ' ' . esc_html(sprintf(_n('%s visit is to a QR code that isn’t on the map (its postcode wasn’t recognised).', '%s visits are to QR codes that aren’t on the map (their postcodes weren’t recognised).', $map['unlocated']), number_format_i18n($map['unlocated'])));
+        }
+        if ($waiting) {
+            echo ' ' . esc_html(sprintf(_n('%s QR code is still being placed on the map.', '%s QR codes are still being placed on the map.', $waiting), number_format_i18n($waiting)));
+        }
+        echo '</p></div>';
+
+        $live = self::includes_today($period);
+        $feed = $query->visits($period, self::FEED_SIZE, 0);
+        $data = [
+            'enabled' => $live,
+            'after'   => $query->latest_visit_id(),
+            'url'     => add_query_arg(array_merge(['action' => self::LIVE_ACTION, '_ajax_nonce' => wp_create_nonce(self::LIVE_ACTION)], $query->args()), admin_url('admin-ajax.php')),
+        ];
+        echo '<div class="qr-rp-panel qr-rp-live" id="qr-rp-live" data-live="' . esc_attr(wp_json_encode($data)) . '">';
+        echo '<div class="qr-rp-head"><h2><span class="qr-rp-livedot" aria-hidden="true"></span>Live</h2>';
+        echo '<label><input type="checkbox" id="qr-rp-live-on"' . checked($live, true, false) . disabled(!$live, true, false) . '> Auto-update</label></div>';
+        echo '<p class="description" id="qr-rp-live-status" aria-live="polite">' . esc_html($live ? 'Checks for new visits every 15 seconds.' : 'Paused: these dates don’t include today.') . '</p>';
+        echo '<ol class="qr-rp-feed" id="qr-rp-feed">';
+        $today = wp_date('Y-m-d');
+        foreach ($feed as $row) {
+            $when = get_date_from_gmt($row->scanned_at, 'Y-m-d') === $today ? get_date_from_gmt($row->scanned_at, 'H:i') : get_date_from_gmt($row->scanned_at, 'j M H:i');
+            echo '<li><time>' . esc_html($when) . '</time><span>' . esc_html(QRCodeTracker_Report_Query::code_label($row)) . ' · ' . ($query->is_social_source($row->scan_source) ? 'Social share' : 'Scan') . '</span></li>';
+        }
+        if (!$feed) {
+            echo '<li class="qr-rp-feed-empty"><span>No visits yet for these filters.</span></li>';
+        }
+        echo '</ol></div></div>';
+    }
+
+    /**
+     * New visits since the page loaded, for the live feed.
+     */
+    public function handle_live() {
+        if (!QRCodeTracker_Permissions::can_view_reports()) {
+            wp_send_json_error(null, 403);
+        }
+        check_ajax_referer(self::LIVE_ACTION);
+        $query  = QRCodeTracker_Report_Query::from_request($_GET, $this->teams);
+        $period = $query->period();
+        if (!self::includes_today($period)) {
+            wp_send_json_success(['visits' => [], 'after' => absint($_GET['after'] ?? 0)]);
+        }
+        $visits = [];
+        foreach ($query->visits_since($period, absint($_GET['after'] ?? 0)) as $row) {
+            $visits[] = [
+                'id'     => (int) $row->id,
+                'time'   => get_date_from_gmt($row->scanned_at, 'H:i'),
+                'label'  => QRCodeTracker_Report_Query::code_label($row),
+                'social' => $query->is_social_source($row->scan_source),
+                'lat'    => $row->geo_lat === null ? null : (float) $row->geo_lat,
+                'lng'    => $row->geo_lng === null ? null : (float) $row->geo_lng,
+            ];
+        }
+        wp_send_json_success(['visits' => $visits, 'after' => max(absint($_GET['after'] ?? 0), $query->latest_visit_id())]);
     }
 
     private function render_breakdown(QRCodeTracker_Report_Query $query, array $period, array $buckets) {

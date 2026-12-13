@@ -155,3 +155,156 @@
         });
     });
 })();
+
+// Map of visits by tree, and the live feed of new visits.
+(function () {
+    'use strict';
+    var mapEl = document.getElementById('qr-rp-map');
+    var markers = {};
+    var map = null;
+
+    function circleRadius(visits, max) {
+        return 5 + 17 * Math.sqrt(visits / Math.max(1, max));
+    }
+
+    if (mapEl && window.L) {
+        var points = [];
+        try {
+            points = JSON.parse(mapEl.getAttribute('data-points') || '[]');
+        } catch (e) {
+            points = [];
+        }
+        if (points.length) {
+            map = L.map(mapEl, { scrollWheelZoom: false });
+            map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            var max = Math.max.apply(null, points.map(function (p) { return p.visits; }));
+            var byCountry = {};
+            // Biggest first, so smaller dots stay clickable on top.
+            points.slice().sort(function (a, b) { return b.visits - a.visits; }).forEach(function (p) {
+                var marker = L.circleMarker([p.lat, p.lng], {
+                    radius: circleRadius(p.visits, max), color: '#fff', weight: 1.5, fillColor: '#2271b1', fillOpacity: 0.6
+                }).addTo(map);
+                marker.bindTooltip(p.title + (p.title.indexOf('\n') === -1 ? ' visits' : ''), { direction: 'top' });
+                marker.on('click', function () { window.location.href = p.url; });
+                markers[p.lat + ',' + p.lng] = marker;
+                (byCountry[p.country] = byCountry[p.country] || { visits: 0, bounds: [] });
+                byCountry[p.country].visits += p.visits;
+                byCountry[p.country].bounds.push([p.lat, p.lng]);
+            });
+
+            var names = { uk: 'UK', us: 'US' };
+            var seg = document.getElementById('qr-rp-countries');
+            var countries = Object.keys(byCountry).sort(function (a, b) { return byCountry[b].visits - byCountry[a].visits; });
+            function show(country) {
+                map.fitBounds(byCountry[country].bounds, { padding: [30, 30], maxZoom: 12 });
+                seg.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-c') === country)); });
+            }
+            if (countries.length > 1) {
+                countries.forEach(function (c) {
+                    var b = document.createElement('button');
+                    b.type = 'button';
+                    b.setAttribute('data-c', c);
+                    b.textContent = (names[c] || 'Other') + ' ' + byCountry[c].visits.toLocaleString();
+                    b.addEventListener('click', function () { show(c); });
+                    seg.appendChild(b);
+                });
+            }
+            show(countries[0]);
+        }
+    }
+
+    var live = document.getElementById('qr-rp-live');
+    if (!live) {
+        return;
+    }
+    var settings = JSON.parse(live.getAttribute('data-live') || '{}');
+    var toggle = document.getElementById('qr-rp-live-on');
+    var status = document.getElementById('qr-rp-live-status');
+    var feed = document.getElementById('qr-rp-feed');
+    var after = settings.after || 0;
+    var recent = [];
+
+    function pulse(v) {
+        if (!map || v.lat === null) {
+            return;
+        }
+        var ring = L.circleMarker([v.lat, v.lng], { radius: 10, color: '#00a32a', weight: 3, fill: false, className: 'qr-rp-pulse', interactive: false }).addTo(map);
+        setTimeout(function () { map.removeLayer(ring); }, 1700);
+    }
+
+    function bump(key) {
+        var tile = document.querySelector('.qr-rp-tile-value[data-key="' + key + '"]');
+        if (tile) {
+            var value = parseInt(tile.getAttribute('data-value'), 10) + 1;
+            tile.setAttribute('data-value', value);
+            tile.textContent = value.toLocaleString();
+        }
+    }
+
+    function add(v) {
+        var empty = feed.querySelector('.qr-rp-feed-empty');
+        if (empty) {
+            empty.remove();
+        }
+        var li = document.createElement('li');
+        li.className = 'qr-rp-new';
+        var time = document.createElement('time');
+        time.textContent = v.time;
+        var text = document.createElement('span');
+        text.textContent = v.label + ' · ' + (v.social ? 'Social share' : 'Scan');
+        li.appendChild(time);
+        li.appendChild(text);
+        feed.insertBefore(li, feed.firstChild);
+        while (feed.children.length > 12) {
+            feed.removeChild(feed.lastChild);
+        }
+        setTimeout(function () { li.className = ''; }, 4000);
+        bump(v.social ? 'shares' : 'scans');
+        pulse(v);
+        recent.push(Date.now());
+    }
+
+    function describe() {
+        var minute = Date.now() - 60000;
+        recent = recent.filter(function (t) { return t > minute; });
+        status.textContent = (recent.length ? recent.length + ' new in the last minute. ' : '') + 'Checks for new visits every 15 seconds.';
+    }
+
+    function check() {
+        if (!settings.enabled || !toggle.checked || document.hidden) {
+            return;
+        }
+        fetch(settings.url + '&after=' + encodeURIComponent(after), { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+            .then(function (body) {
+                if (!body || !body.success) {
+                    return;
+                }
+                body.data.visits.slice().reverse().forEach(add);
+                after = body.data.after;
+                describe();
+            })
+            .catch(function () {
+                status.textContent = 'Couldn’t check for new visits; trying again shortly.';
+            });
+    }
+
+    if (settings.enabled) {
+        setInterval(check, 15000);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) { check(); } });
+        toggle.addEventListener('change', function () {
+            status.textContent = toggle.checked ? 'Checks for new visits every 15 seconds.' : 'Auto-update is off.';
+            live.classList.toggle('qr-rp-live-off', !toggle.checked);
+            if (toggle.checked) {
+                check();
+            }
+        });
+    } else {
+        live.classList.add('qr-rp-live-off');
+    }
+})();

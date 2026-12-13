@@ -90,3 +90,29 @@
 @media (max-width: 600px) {
     .qr-rp-views .qr-rp-menu, .qr-rp-menu { position: fixed; left: 12px; right: 12px; top: 60px; width: auto; max-height: 75vh; overflow: auto; }
 }
+
+/* Map and live feed */
+.qr-rp-maprow { margin-bottom: 14px; align-items: stretch; }
+.qr-rp-maprow > .qr-rp-panel { margin-bottom: 0; }
+.qr-rp-map { height: 420px; background: #e8eef3; position: relative; z-index: 0; }
+.qr-rp-map-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--qr-mute); }
+.qr-rp-maprow .description { margin: 8px 0 0; }
+.qr-rp-seg { display: inline-flex; border: 1px solid var(--qr-blue); border-radius: 3px; overflow: hidden; }
+.qr-rp-seg:empty { display: none; }
+.qr-rp-seg button { border: 0; background: #fff; color: var(--qr-blue); padding: 4px 12px; min-height: 30px; cursor: pointer; }
+.qr-rp-seg button[aria-pressed=true] { background: var(--qr-blue); color: #fff; }
+.qr-rp-pulse { animation: qr-rp-pulse 1.6s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes qr-rp-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+.qr-rp-livedot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--qr-green); margin-right: 7px; animation: qr-rp-blink 1.4s infinite; }
+.qr-rp-live-off .qr-rp-livedot { background: #a7aaad; animation: none; }
+@keyframes qr-rp-blink { 50% { opacity: .25; } }
+.qr-rp-feed { list-style: none; margin: 8px 0 0; padding: 0; }
+.qr-rp-feed li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 8px; padding: 6px 4px; margin: 0; border-bottom: 1px solid var(--qr-line); transition: background-color 1s; }
+.qr-rp-feed li.qr-rp-new { background: #d7f2dd; }
+.qr-rp-feed time { color: var(--qr-mute); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+    .qr-rp-pulse, .qr-rp-livedot { animation: none; }
+}
+@media (max-width: 600px) {
+    .qr-rp-map { height: 300px; }
+}
