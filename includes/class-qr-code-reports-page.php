@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/class-qr-code-report-query.php';
+require_once __DIR__ . '/class-qr-code-report-views.php';
 
 /**
  * The Reports admin page: one page whose URL holds every setting.
@@ -15,9 +16,11 @@ class QRCodeTracker_Reports_Page {
     const BAR_MAX_DAYS  = 120; // longer ranges chart by week
 
     private $teams;
+    private $views;
 
     public function __construct($teams) {
         $this->teams = $teams;
+        $this->views = new QRCodeTracker_Report_Views($teams);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_assets']);
         add_action('admin_post_' . self::EXPORT_ACTION, [$this, 'handle_export']);
         add_action('admin_init', [$this, 'redirect_to_canonical_url']);
@@ -32,11 +35,28 @@ class QRCodeTracker_Reports_Page {
         if (($_GET['page'] ?? '') !== QRCodeTracker_Report_Query::PAGE_SLUG || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || wp_doing_ajax()) {
             return;
         }
-        $ours   = array_merge(['page', 'range', 'from', 'to', 'src', 'group', 'compare', 'paged'], array_keys(QRCodeTracker_Report_Query::FILTERS));
+        $ours   = array_merge(['page', 'range', 'from', 'to', 'src', 'group', 'compare', 'paged', 'view'], array_keys(QRCodeTracker_Report_Query::FILTERS));
         $mine   = array_intersect_key(wp_unslash($_GET), array_flip($ours));
         $others = array_diff_key(wp_unslash($_GET), array_flip($ours)); // other plugins' parameters pass through
 
-        $canonical = QRCodeTracker_Report_Query::from_request($_GET, $this->teams)->url();
+        // A link with just a view opens that view; no settings at all opens
+        // the user's default view.
+        $keys  = array_keys($mine);
+        $saved = null;
+        if ($keys === ['page']) {
+            $saved = $this->views->default_view();
+        } elseif (array_diff($keys, ['page', 'view']) === []) {
+            $saved = $this->views->get(absint($mine['view']));
+        }
+        if ($saved) {
+            $query = $this->views->query_for($saved);
+        } else {
+            $query = QRCodeTracker_Report_Query::from_request($_GET, $this->teams);
+            if ($query->view && !$this->views->get($query->view)) {
+                $query->view = 0;
+            }
+        }
+        $canonical = $query->url();
         $current   = preg_replace('/%5B\d+%5D=/', '%5B%5D=', http_build_query($mine, '', '&', PHP_QUERY_RFC3986));
         if ($current !== (string) wp_parse_url($canonical, PHP_URL_QUERY)) {
             wp_safe_redirect($others ? add_query_arg(urlencode_deep($others), $canonical) : $canonical);
@@ -61,6 +81,9 @@ class QRCodeTracker_Reports_Page {
         }
 
         $query    = QRCodeTracker_Report_Query::from_request($_GET, $this->teams);
+        if ($query->view && !$this->views->get($query->view)) {
+            $query->view = 0;
+        }
         $period   = $query->period();
         $summary  = $query->summary($period);
         $buckets  = $query->time_buckets($period);
@@ -94,6 +117,7 @@ class QRCodeTracker_Reports_Page {
 
     private function render_header(QRCodeTracker_Report_Query $query) {
         echo '<div class="qr-rp-top"><h1>QR Code Reports</h1>';
+        $this->views->render_controls($query);
         echo '<button type="button" class="button" id="qr-rp-copy" data-url="' . esc_attr($query->url()) . '">Copy link</button>';
         if (QRCodeTracker_Permissions::can_export_data()) {
             echo '<a class="button" href="' . esc_url($this->export_url($query, 'breakdown')) . '">Export table (CSV)</a>';
@@ -107,6 +131,9 @@ class QRCodeTracker_Reports_Page {
         echo '<form method="get" class="qr-rp-panel qr-rp-filters" id="qr-rp-form">';
         echo '<input type="hidden" name="page" value="' . esc_attr(QRCodeTracker_Report_Query::PAGE_SLUG) . '">';
         echo '<input type="hidden" name="group" value="' . esc_attr($query->group) . '">';
+        if ($query->view) {
+            echo '<input type="hidden" name="view" value="' . esc_attr($query->view) . '">';
+        }
 
         echo '<div class="qr-rp-row">';
         echo '<label>Dates <select name="range" id="qr-rp-range">';
@@ -214,7 +241,7 @@ class QRCodeTracker_Reports_Page {
         } elseif (!$total) {
             $title = 'No visits match these filters';
         } else {
-            $title = sprintf('%s visits in %s%s', number_format_i18n($total), $period['label'], $period['ongoing'] ? ', so far' : '');
+            $title = sprintf('%s visits %s%s', number_format_i18n($total), $period['phrase'], $period['ongoing'] ? ', so far' : '');
             if ($before && $previous && ($before['scans'] + $before['shares'])) {
                 $was    = $before['scans'] + $before['shares'];
                 $title .= sprintf(', %+d%% vs %s', round(($total - $was) / $was * 100), $previous['label']);

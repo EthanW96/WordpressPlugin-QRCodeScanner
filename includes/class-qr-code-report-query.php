@@ -29,6 +29,17 @@ class QRCodeTracker_Report_Query {
         'custom'     => 'Custom dates',
     ];
 
+    // How each range reads in a sentence: "120 visits in the last 7 days".
+    const RANGE_PHRASES = [
+        'last7'      => 'in the last 7 days',
+        'last30'     => 'in the last 30 days',
+        'last90'     => 'in the last 90 days',
+        'this_month' => 'this month',
+        'last_month' => 'last month',
+        'this_year'  => 'this year',
+        'all'        => 'in total',
+    ];
+
     const GROUPS = [
         'city'     => 'City',
         'team'     => 'Team',
@@ -73,6 +84,7 @@ class QRCodeTracker_Report_Query {
     public $group   = 'city';
     public $compare = false;
     public $paged   = 1;
+    public $view    = 0; // saved view the settings came from, if any
 
     private $teams;
     private $log_table;
@@ -134,6 +146,7 @@ class QRCodeTracker_Report_Query {
         }
         $query->compare = !empty($in['compare']);
         $query->paged   = max(1, (int) ($in['paged'] ?? 1));
+        $query->view    = absint($in['view'] ?? 0);
         return $query;
     }
 
@@ -199,6 +212,9 @@ class QRCodeTracker_Report_Query {
         if ($this->paged > 1) {
             $args['paged'] = $this->paged;
         }
+        if ($this->view) {
+            $args['view'] = $this->view;
+        }
         return $args;
     }
 
@@ -227,7 +243,7 @@ class QRCodeTracker_Report_Query {
         $tz       = wp_timezone();
         $today    = new DateTimeImmutable('today', $tz);
         $tomorrow = $today->modify('+1 day');
-        $period   = ['start' => null, 'end' => $tomorrow, 'label' => self::RANGES[$this->range] ?? '', 'ongoing' => false, 'not_started' => false];
+        $period   = ['start' => null, 'end' => $tomorrow, 'label' => self::RANGES[$this->range] ?? '', 'phrase' => self::RANGE_PHRASES[$this->range] ?? '', 'ongoing' => false, 'not_started' => false];
 
         $season = self::parse_season($this->range);
         if ($season) {
@@ -238,6 +254,7 @@ class QRCodeTracker_Report_Query {
             $period['ongoing']     = !$period['not_started'] && $last >= $today;
             $period['label']       = QRCodeTracker_Seasons::name($season['kind'], $season['year'])
                 . ' (' . wp_date('j M', $first->getTimestamp()) . ' – ' . wp_date('j M', $last->getTimestamp()) . ')';
+            $period['phrase']      = 'in ' . $period['label'];
             return $period;
         }
 
@@ -267,6 +284,7 @@ class QRCodeTracker_Report_Query {
                 }
                 $period['label'] = ($this->from ? wp_date('j M Y', $period['start']->getTimestamp()) : 'Start')
                     . ' – ' . ($this->to ? wp_date('j M Y', (new DateTimeImmutable($this->to, $tz))->getTimestamp()) : 'today');
+                $period['phrase'] = 'from ' . $period['label'];
                 break;
         }
         return $period;
