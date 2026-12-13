@@ -128,3 +128,30 @@
         window.addEventListener('resize', draw);
     }
 })();
+
+// Close the view menus when clicking elsewhere or pressing Escape.
+(function () {
+    'use strict';
+    var pops = document.querySelectorAll('.qr-rp-pop');
+    document.addEventListener('click', function (event) {
+        pops.forEach(function (pop) {
+            if (pop.open && !pop.contains(event.target)) {
+                pop.open = false;
+            }
+        });
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            pops.forEach(function (pop) { pop.open = false; });
+        }
+    });
+    pops.forEach(function (pop) {
+        pop.addEventListener('toggle', function () {
+            if (pop.open) {
+                pops.forEach(function (other) { if (other !== pop) { other.open = false; } });
+                var field = pop.querySelector('input[type=text]');
+                if (field) { field.focus(); }
+            }
+        });
+    });
+})();

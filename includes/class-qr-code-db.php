@@ -180,6 +180,11 @@ class QRCodeTracker_DB {
         if (!$wpdb->get_var("SHOW TABLES LIKE '{$this->engagement_table}'")) {
             $this->create_engagement_table();
         }
+
+        require_once __DIR__ . '/class-qr-code-report-views.php';
+        if (!$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', QRCodeTracker_Report_Views::table_name()))) {
+            QRCodeTracker_Report_Views::create_table();
+        }
         
         // Check if team_id column exists in main table
         $columns = $wpdb->get_results("SHOW COLUMNS FROM {$this->main_table} LIKE 'team_id'");
@@ -671,6 +676,7 @@ class QRCodeTracker_DB {
             $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}qr_tracker_clicks");
             $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}qr_tracker_recipient_links");
             $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}qr_tracker_engagement");
+            $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}qr_tracker_report_views");
 
             delete_option('qr_tracker_delete_on_uninstall');
             delete_option('qr_tracker_has_aliases');
