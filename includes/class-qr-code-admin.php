@@ -9,6 +9,7 @@ class QRCodeTracker_Admin {
     private $merge_page;
     private $delete_guard;
     private $updates_page;
+    private $reports_page;
 
     public function __construct($tracker, $teams) {
         global $wpdb;
@@ -18,10 +19,6 @@ class QRCodeTracker_Admin {
         $this->tracker = $tracker;
         $this->teams = $teams;
 
-        // Initialize search functionality
-        require_once plugin_dir_path(__FILE__) . 'class-qr-code-search.php';
-        $this->search = new QRCodeTracker_Search();
-
         require_once plugin_dir_path(__FILE__) . 'class-qr-code-merge-page.php';
         $this->merge_page = new QRCodeTracker_Merge_Page($teams);
 
@@ -30,6 +27,9 @@ class QRCodeTracker_Admin {
 
         require_once plugin_dir_path(__FILE__) . 'class-qr-code-updates-page.php';
         $this->updates_page = new QRCodeTracker_Updates_Page($tracker, $teams);
+
+        require_once plugin_dir_path(__FILE__) . 'class-qr-code-reports-page.php';
+        $this->reports_page = new QRCodeTracker_Reports_Page($teams);
     }
 
     public function admin_menu() {
@@ -851,17 +851,8 @@ class QRCodeTracker_Admin {
         $scan_logs->display_scan_logs_page();
     }
 
-        public function reports_page() {
-        // Check permissions
-        if (!QRCodeTracker_Permissions::can_view_reports()) {
-            QRCodeTracker_Permissions::display_permission_denied_notice('qr_tracker_view_reports');
-            return;
-        }
-        
-        // Use the new reports display class
-        require_once plugin_dir_path(__FILE__) . 'class-qr-code-reports-display.php';
-        $reports_display = new QRCodeTracker_ReportsDisplay($this->search, $this->teams);
-        $reports_display->display_reports_page();
+    public function reports_page() {
+        $this->reports_page->render();
     }
 
     private function get_fallback_wc_attribute_label($attribute_name) {
@@ -875,7 +866,7 @@ class QRCodeTracker_Admin {
             return;
         }
         
-        $plugin_version = '1.0.13';
+        $plugin_version = '1.0.14';
         if (isset($_POST['qr_tracker_settings_submit'])) {
             // Check manage settings permission
             if (!QRCodeTracker_Permissions::can_manage_settings()) {
