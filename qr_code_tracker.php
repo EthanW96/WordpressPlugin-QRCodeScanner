@@ -2,7 +2,7 @@
 /*
 Plugin Name: QR Code Tracker
 Description: Generate and track QR code links with query strings, including scan tracking and postcode rollups, plus dynamic HTML messages via shortcodes.
-Version: 1.0.15
+Version: 1.0.16
 Author: Ethan Widen
 */
 
@@ -25,6 +25,7 @@ require_once __DIR__ . '/includes/class-qr-code-permissions.php';
 require_once __DIR__ . '/includes/class-qr-code-email.php';
 require_once __DIR__ . '/includes/class-qr-code-clicks.php';
 require_once __DIR__ . '/includes/class-qr-code-engagement.php';
+require_once __DIR__ . '/includes/class-qr-code-geocoder.php';
 require_once __DIR__ . '/includes/class-qr-code-language.php';
 require_once __DIR__ . '/includes/class-qr-code-recipient-links.php';
 require_once __DIR__ . '/includes/class-qr-code-link-backfill.php';
@@ -89,6 +90,7 @@ class QRCodeTracker {
     private $email;
     private $clicks;
     private $engagement;
+    private $geocoder;
     private $recipients;
     private $mailchimp_sync;
     private $tree_checkout_field_overrides_cache = null;
@@ -123,6 +125,10 @@ class QRCodeTracker {
         add_action('wp_footer', [$this->engagement, 'render_script'], 99);
         add_action(QRCodeTracker_Mailchimp_Sync::CRON_HOOK, [$this->mailchimp_sync, 'run_scheduled']);
         register_deactivation_hook(__FILE__, ['QRCodeTracker_Mailchimp_Sync', 'clear_schedule']);
+
+        // Map points for the Reports map, looked up from postcodes in the background.
+        $this->geocoder = new QRCodeTracker_Geocoder();
+        register_deactivation_hook(__FILE__, ['QRCodeTracker_Geocoder', 'clear_schedule']);
 
         $this->admin = new QRCodeTracker_Admin($this, $this->teams);
         add_action('admin_menu', [$this->admin, 'admin_menu']);

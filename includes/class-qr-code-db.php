@@ -53,6 +53,10 @@ class QRCodeTracker_DB {
             show_shop_link TINYINT(1) DEFAULT 1,
             church_org_website VARCHAR(255),
             language VARCHAR(16) DEFAULT NULL,
+            geo_lat DECIMAL(9,6) DEFAULT NULL,
+            geo_lng DECIMAL(9,6) DEFAULT NULL,
+            geo_key VARCHAR(40) DEFAULT NULL,
+            geo_checked_at DATETIME DEFAULT NULL,
             team_id BIGINT UNSIGNED DEFAULT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
@@ -282,6 +286,13 @@ class QRCodeTracker_DB {
         $columns = $wpdb->get_results("SHOW COLUMNS FROM {$this->main_table} LIKE 'language'");
         if (empty($columns)) {
             $wpdb->query("ALTER TABLE {$this->main_table} ADD COLUMN language VARCHAR(16) DEFAULT NULL AFTER church_org_website");
+        }
+
+        // Map point for the Reports map, filled in the background from the
+        // postcode (see QRCodeTracker_Geocoder). New and empty.
+        $columns = $wpdb->get_results("SHOW COLUMNS FROM {$this->main_table} LIKE 'geo_lat'");
+        if (empty($columns)) {
+            $wpdb->query("ALTER TABLE {$this->main_table} ADD COLUMN geo_lat DECIMAL(9,6) DEFAULT NULL, ADD COLUMN geo_lng DECIMAL(9,6) DEFAULT NULL, ADD COLUMN geo_key VARCHAR(40) DEFAULT NULL, ADD COLUMN geo_checked_at DATETIME DEFAULT NULL");
         }
 
         // Add is_private column to teams table

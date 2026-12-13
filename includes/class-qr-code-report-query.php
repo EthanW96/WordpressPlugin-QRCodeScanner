@@ -593,6 +593,75 @@ class QRCodeTracker_Report_Query {
         ));
     }
 
+    /**
+     * Visits newer than $after_id, newest first, for the live feed.
+     */
+    public function visits_since(array $period, $after_id, $limit = 20) {
+        global $wpdb;
+        $params   = [];
+        $where    = $this->conditions($period, 'l.scanned_at', true, $params);
+        $params[] = (int) $after_id;
+        $params[] = (int) $limit;
+        return (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT l.id, l.scanned_at, l.scan_source, t.id AS tracker_id, t.tree, t.city, t.label, t.short_code, t.geo_lat, t.geo_lng
+             {$this->logs_from()} WHERE 1=1 {$where} AND l.id > %d ORDER BY l.id DESC LIMIT %d",
+            $params
+        ));
+    }
+
+    /**
+     * Where the live feed starts: the newest visit of any kind, so the first
+     * check only returns visits that arrive after the page loaded.
+     */
+    public function latest_visit_id() {
+        global $wpdb;
+        return (int) $wpdb->get_var("SELECT MAX(id) FROM {$this->log_table}");
+    }
+
+    /**
+     * Visits per located QR code for the map. Codes at the same point (home
+     * trees in one postcode district) share a marker.
+     *
+     * @return array ['points' => [...], 'unlocated' => int (visits to codes not on the map)]
+     */
+    public function map_points(array $period) {
+        global $wpdb;
+        $params = [];
+        $where  = $this->conditions($period, 'l.scanned_at', true, $params);
+        $social = $this->social_sql();
+        $rows   = $wpdb->get_results($this->prepare(
+            "SELECT t.id, t.tree, t.city, t.label, t.short_code, t.geo_lat, t.geo_lng, t.geo_key, COUNT(*) AS total, COALESCE(SUM({$social}), 0) AS social
+             {$this->logs_from()} WHERE 1=1 {$where} GROUP BY t.id",
+            $params
+        ));
+
+        $points    = [];
+        $unlocated = 0;
+        foreach ((array) $rows as $row) {
+            if ($row->geo_lat === null) {
+                $unlocated += (int) $row->total;
+                continue;
+            }
+            $at = $row->geo_lat . ',' . $row->geo_lng;
+            if (!isset($points[$at])) {
+                $points[$at] = [
+                    'lat'     => (float) $row->geo_lat,
+                    'lng'     => (float) $row->geo_lng,
+                    'country' => QRCodeTracker_Geocoder::country_of($row->geo_key),
+                    'visits'  => 0,
+                    'shares'  => 0,
+                    'codes'   => [],
+                    'ids'     => [],
+                ];
+            }
+            $points[$at]['visits'] += (int) $row->total;
+            $points[$at]['shares'] += (int) $row->social;
+            $points[$at]['codes'][] = self::code_label($row) . ': ' . number_format_i18n((int) $row->total);
+            $points[$at]['ids'][]   = (int) $row->id;
+        }
+        return ['points' => array_values($points), 'unlocated' => $unlocated];
+    }
+
     public function is_social_source($source) {
         $prefix = QRCodeTracker::get_social_scan_source_prefix();
         return strpos((string) $source, $prefix) === 0;
